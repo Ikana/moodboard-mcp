@@ -12,7 +12,7 @@ Needs Node 22 (`--experimental-strip-types`) and `rsvg-convert` (`librsvg2-bin` 
 
 To update it, copy the `.ts` files to `~/holocube` on the Pi.
 
-- `spiral.ts`: renders the animated 9-step spiral, full width, with a one-line step caption and the three status icons along the bottom (`MINI=1` for the 80x80 weather-screen version, no icons). Run `node --experimental-strip-types spiral.ts <dir>` and copy `<dir>/spiral.gif` here: the committed `spiral.gif` is the watcher's base image.
+- `spiral.ts`: renders the animated 9-step spiral, full width, with the three status icons in a column at its left and the step number and name filling the bottom half (`MINI=1` for the 80x80 weather-screen version, no icons). Run `node --experimental-strip-types spiral.ts <dir>` and copy `<dir>/spiral.gif` here: the committed `spiral.gif` is the watcher's base image.
 - `icons.ts`: the icon artwork, its placement and the colour per status level.
 - `outages.ts`: polls the GitHub, Claude and OpenAI status pages and colours each icon (dim grey fine, amber minor, red outage) by rewriting the palette slots of the base `spiral.gif`, then uploads it. No rendering, so it needs only Node and curl. It only talks to the cube when a colour changes. `--dry` writes `spiral-status.gif` locally; `--force` pushes even if unchanged.
 - `com.holocube.outages.plist`: launchd agent to run the watcher on a Mac instead (install steps inside). Not installed.

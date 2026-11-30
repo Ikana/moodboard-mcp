@@ -36,15 +36,14 @@ const OPENAI = (() => {
 
 const ART: Readonly<Record<ServiceName, string>> = { GitHub: GITHUB, Claude: CLAUDE, OpenAI: OPENAI };
 
-/** Where the icon row sits on the 240x240 screen. */
-export const ICON_PX = 20, ICON_GAP = 18, ICON_Y = 208;
+/** The icon column at the left of the spiral, in screen pixels (centre of the middle icon). */
+export const ICON_PX = 20, ICON_STEP = 36, ICON_X = 13, ICON_Y = 62;
 
 /** One 240x240 white-on-black SVG per service: the overlay layers for gif.ts. */
 export function iconLayers(size: number): readonly string[] {
-  const rowW = SERVICE_NAMES.length * ICON_PX + (SERVICE_NAMES.length - 1) * ICON_GAP;
-  const x0 = (size - rowW) / 2;
   return SERVICE_NAMES.map((name, i) => {
-    const x = x0 + i * (ICON_PX + ICON_GAP), y = ICON_Y - ICON_PX / 2, k = ICON_PX / 24;
+    const s = size / 240, k = (ICON_PX * s) / 24;
+    const x = (ICON_X - ICON_PX / 2) * s, y = (ICON_Y + (i - (SERVICE_NAMES.length - 1) / 2) * ICON_STEP - ICON_PX / 2) * s;
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
 <rect width="${size}" height="${size}" fill="#000"/>
 <g transform="translate(${x} ${y}) scale(${k})" fill="#fff">${ART[name]}</g>

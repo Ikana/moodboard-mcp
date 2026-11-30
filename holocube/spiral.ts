@@ -112,10 +112,14 @@ const stationS: readonly number[] = (() => {
 const MINI = process.env["MINI"] === "1";
 const SIZE = MINI ? 80 : 240;
 const K = MINI ? 1.5 : 1; // stroke and dot scale
-// Big layout: the figure spans the full width, a one-line caption under it, and the status icons
-// (icons.ts, stamped in by gif.ts) along the bottom.
-const LEFT = MINI ? -500 : -490, WIDTH = MINI ? 1000 : 980;
-const TOP = -300;
+// Big layout: the top half holds the status icons (icons.ts, a column at the left edge, stamped in
+// by gif.ts) and the figure right of them; the bottom half is the step number and name.
+// FIG_X..240 px is the figure's width, FIG_Y its vertical centre.
+const FIG_X = 30, FIG_Y = 62;
+const WIDTH = MINI ? 1000 : (980 * 240) / (240 - FIG_X);
+const PX = WIDTH / SIZE; // view units per screen pixel
+const LEFT = MINI ? -500 : -490 - FIG_X * PX;
+const TOP = MINI ? -300 : -FIG_Y * PX;
 const VIEW = `${LEFT} ${TOP} ${WIDTH} ${WIDTH}`;
 const BG = "#000000";
 const COLOUR: Readonly<Record<Side | "ink", string>> = { blue: "#3fa9ff", orange: "#ff7a36", ink: "#ffffff" };
@@ -160,6 +164,17 @@ const strands: readonly string[] = [-24, -16, -8, 8, 16, 24].map(base => {
   const pts = Array.from({ length: 121 }, (_, i) => { const s = i / 120; return on(CL, R + off * Math.sin(Math.PI * s), a0 + (a1 - a0) * s); });
   return `<path d="${poly(pts)}" stroke="${COLOUR.blue}" stroke-width="${f(MINI ? 2.5 * K : 5)}" opacity="${f(MINI ? 0.5 - Math.abs(base) / 80 : 0.95 - Math.abs(base) / 80)}" stroke-linecap="round" fill="none"/>`;
 });
+
+/** Greedy word wrap to lines of at most `max` characters. */
+function wrap(text: string, max: number): string[] {
+  const lines: string[] = [];
+  for (const word of text.split(" ")) {
+    const last = lines[lines.length - 1];
+    if (last !== undefined && last.length + 1 + word.length <= max) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
 
 type Frame = { readonly upTo: number; readonly reveal: number; readonly pulse: number };
 
@@ -211,18 +226,24 @@ function frameSvg(fr: Frame): string {
   if (st === undefined) throw new Error("no stations");
   const col = COLOUR[st.side];
   if (MINI) {
-    parts.push(`<text x="0" y="560" class="num" fill="${col}">${String(st.n).padStart(2, "0")}</text>`);
+    parts.push(`<text x="0" y="560" class="mini" fill="${col}">${String(st.n).padStart(2, "0")}</text>`);
   } else {
-    parts.push(`<text x="0" y="380" class="cap"><tspan fill="${col}">${String(st.n).padStart(2, "0")}</tspan><tspan class="lab" dx="22">${st.name}</tspan></text>`);
+    // Laid out in screen pixels: number, then the name in up to two big lines, centred in the bottom half.
+    const lines = wrap(st.name, 15);
+    const block = 20 + lines.length * 32, y0 = 120 + (120 - block) / 2;
+    parts.push(`<g transform="translate(${f(LEFT)} ${f(TOP)}) scale(${PX.toFixed(4)})">`);
+    parts.push(`<text x="120" y="${f(y0 + 17)}" class="num" fill="${col}">${String(st.n).padStart(2, "0")}</text>`);
+    lines.forEach((line, i) => parts.push(`<text x="120" y="${f(y0 + 20 + 27 + i * 32)}" class="lab">${line}</text>`));
+    parts.push(`</g>`);
   }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="${VIEW}">
 <defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="10"/></filter></defs>
 <style>
   text { font-family: Menlo, monospace; text-anchor: middle; }
-  .cap { font-size: 54px; font-weight: bold; }
-  .lab { fill: #d0d0d0; }
-  .num { font-size: 230px; font-weight: bold; }
+  .num { font-size: 20px; font-weight: bold; }
+  .lab { font-size: 26px; font-weight: bold; fill: #e8e8e8; }
+  .mini { font-size: 230px; font-weight: bold; }
 </style>
 <rect x="${LEFT}" y="${TOP}" width="${WIDTH}" height="${WIDTH}" fill="${BG}"/>
 ${parts.join("\n")}
