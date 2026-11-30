@@ -114,7 +114,7 @@ const SIZE = MINI ? 80 : 240;
 const K = MINI ? 1.5 : 1; // stroke and dot scale
 // Big layout: the figure spans the full width, a one-line caption under it, and the status icons
 // (icons.ts, stamped in by gif.ts) along the bottom.
-const LEFT = MINI ? -500 : -480, WIDTH = MINI ? 1000 : 960;
+const LEFT = MINI ? -500 : -490, WIDTH = MINI ? 1000 : 980;
 const TOP = -300;
 const VIEW = `${LEFT} ${TOP} ${WIDTH} ${WIDTH}`;
 const BG = "#000000";
@@ -148,11 +148,17 @@ function penAt(upTo: number): Pt {
   return [prev.p[0] + (cur.p[0] - prev.p[0]) * t, prev.p[1] + (cur.p[1] - prev.p[1]) * t];
 }
 
-/** The six thin strands round the left loop, as in spiral9d.ts. */
-const strands: readonly string[] = [-24, -16, -8, 8, 16, 24].map(off => {
+/**
+ * The six thin strands round the left loop, as in spiral9d.ts. At 240 px the original spacing
+ * (8 units, two pixels) and hairline width vanish under the glow, so the hologram spreads them
+ * wider, draws them thicker and brighter, and puts them on top of the loop's halo.
+ */
+const STRAND_SPREAD = MINI ? 1 : 1.5;
+const strands: readonly string[] = [-24, -16, -8, 8, 16, 24].map(base => {
+  const off = base * STRAND_SPREAD;
   const a0 = angle(TL_UP, CL), a1 = angle(TL_DN, CL) - 2 * Math.PI;
   const pts = Array.from({ length: 121 }, (_, i) => { const s = i / 120; return on(CL, R + off * Math.sin(Math.PI * s), a0 + (a1 - a0) * s); });
-  return `<path d="${poly(pts)}" stroke="${COLOUR.blue}" stroke-width="${f(2.5 * K)}" opacity="${f(0.5 - Math.abs(off) / 80)}" fill="none"/>`;
+  return `<path d="${poly(pts)}" stroke="${COLOUR.blue}" stroke-width="${f(MINI ? 2.5 * K : 5)}" opacity="${f(MINI ? 0.5 - Math.abs(base) / 80 : 0.95 - Math.abs(base) / 80)}" stroke-linecap="round" fill="none"/>`;
 });
 
 type Frame = { readonly upTo: number; readonly reveal: number; readonly pulse: number };
@@ -163,9 +169,6 @@ function frameSvg(fr: Frame): string {
   parts.push(`<g opacity=".16">`);
   for (const side of ["blue", "orange"] as const) parts.push(`<path d="${poly(drawn(side, total))}" stroke="${COLOUR[side]}" stroke-width="${f(6 * K)}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`);
   parts.push(`</g>`);
-  // Strands fade in once the pen has been round the left loop.
-  const strandOn = Math.min(1, Math.max(0, (fr.upTo - (stationS[3] ?? 0)) / 120)) * fr.reveal;
-  if (strandOn > 0) parts.push(`<g opacity="${f(strandOn)}">${strands.join("")}</g>`);
   // Drawn path: blurred halo, then the core line, then a white-hot centre.
   for (const side of ["blue", "orange"] as const) {
     const pts = drawn(side, fr.upTo);
@@ -177,6 +180,9 @@ function frameSvg(fr: Frame): string {
     parts.push(`<path d="${d}" stroke="#ffffff" stroke-width="${f(2.5 * K)}" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>`);
     parts.push(`</g>`);
   }
+  // Strands fade in once the pen has been round the left loop.
+  const strandOn = Math.min(1, Math.max(0, (fr.upTo - (stationS[3] ?? 0)) / 120)) * fr.reveal;
+  if (strandOn > 0) parts.push(`<g opacity="${f(strandOn)}">${strands.join("")}</g>`);
   // Stations light up as the pen passes them.
   let current = 0;
   stations.forEach((st, i) => {
