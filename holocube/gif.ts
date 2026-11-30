@@ -18,21 +18,45 @@ export type GifOptions = {
   readonly colours: 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256;
   /** Per-frame delay in centiseconds. */
   readonly delayCs: number;
+  /**
+   * Static white-on-black SVG layers stamped over every frame, each in two reserved palette slots
+   * of its own (solid and anti-aliased edge) after the `colours` the frames use. Recolour them
+   * later with setOverlayColour, without re-rendering. The frames should be black where they draw.
+   */
+  readonly overlays?: readonly string[];
 };
 
-type Rgb = readonly [number, number, number];
+/** Palette index of overlay `layer`'s solid (edge = false) or edge slot. */
+export const overlaySlot = (colours: number, layer: number, edge: boolean): number => colours + layer * 2 + (edge ? 1 : 0);
+
+/** Rewrite one overlay's two palette entries in place. The edge slot gets half the brightness. */
+export function setOverlayColour(gif: Buffer, colours: number, layer: number, rgb: Rgb): void {
+  const flags = gif[10] ?? 0;
+  if (gif.toString("ascii", 0, 6) !== "GIF89a" || (flags & 0x80) === 0) throw new Error("not one of our GIFs");
+  const tableSize = 2 << (flags & 7);
+  for (const edge of [false, true]) {
+    const idx = overlaySlot(colours, layer, edge);
+    if (idx >= tableSize) throw new Error(`overlay ${layer} is outside the ${tableSize}-colour table`);
+    const k = edge ? 0.5 : 1;
+    rgb.forEach((v, c) => { gif[13 + idx * 3 + c] = Math.round(v * k); });
+  }
+}
+
+export type Rgb = readonly [number, number, number];
 
 export function svgFramesToGif(svgs: readonly string[], opts: GifOptions): Buffer {
   if (svgs.length === 0) throw new Error("no frames");
   const work = mkdtempSync(join(tmpdir(), "holocube-"));
   try {
-    const frames = svgs.map((svg, i) => {
-      const base = join(work, `f${String(i).padStart(3, "0")}`);
+    const raster = (svg: string, name: string): Uint8Array => {
+      const base = join(work, name);
       writeFileSync(`${base}.svg`, svg);
       execFileSync("rsvg-convert", ["-w", String(opts.size), "-h", String(opts.size), "-b", "#000000", "-o", `${base}.png`, `${base}.svg`]);
       return decodePng(readFileSync(`${base}.png`), opts.size);
-    });
-    return encode(frames, opts);
+    };
+    const frames = svgs.map((svg, i) => raster(svg, `f${String(i).padStart(3, "0")}`));
+    const layers = (opts.overlays ?? []).map((svg, i) => raster(svg, `o${i}`));
+    return encode(frames, opts, layers);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -106,7 +130,7 @@ function medianCut(frames: readonly Uint8Array[], n: number): Rgb[] {
   });
 }
 
-function encode(frames: readonly Uint8Array[], opts: GifOptions): Buffer {
+function encode(frames: readonly Uint8Array[], opts: GifOptions, layers: readonly Uint8Array[]): Buffer {
   const pixels = opts.size * opts.size;
   // Darkest colour first, forced to pure black: the background lands on index 0, as in the GIFs
   // that ship with the cube.
@@ -114,30 +138,49 @@ function encode(frames: readonly Uint8Array[], opts: GifOptions): Buffer {
   const pal = medianCut(frames, opts.colours).sort((a, b) => lum(a) - lum(b));
   while (pal.length < opts.colours) pal.push([0, 0, 0]);
   pal[0] = [0, 0, 0];
+  const frameColours = pal.length;
+  // Overlay slots follow the frame colours; the table grows to the next power of two.
+  let tableSize = opts.colours;
+  while (tableSize < opts.colours + layers.length * 2) tableSize *= 2;
+  if (tableSize > 256) throw new Error("too many overlays for a 256-colour table");
+  while (pal.length < tableSize) pal.push([0, 0, 0]);
+  layers.forEach((_, l) => { pal[overlaySlot(opts.colours, l, false)] = [255, 255, 255]; pal[overlaySlot(opts.colours, l, true)] = [128, 128, 128]; });
+  // Per pixel: the overlay slot that claims it, if any (strong coverage solid, faint coverage edge).
+  const stamp = new Int16Array(pixels).fill(-1);
+  layers.forEach((rgb, l) => {
+    for (let i = 0; i < pixels; i++) {
+      const v = rgb[i * 3] ?? 0;
+      if (v >= 150) stamp[i] = overlaySlot(opts.colours, l, false);
+      else if (v >= 50 && stamp[i] === -1) stamp[i] = overlaySlot(opts.colours, l, true);
+    }
+  });
   const cache = new Map<number, number>();
   const nearest = (r: number, g: number, b: number): number => {
     const key = (r << 16) | (g << 8) | b, hit = cache.get(key);
     if (hit !== undefined) return hit;
     let best = 0, bestD = Infinity;
-    pal.forEach((c, i) => { const d = (c[0] - r) ** 2 + (c[1] - g) ** 2 + (c[2] - b) ** 2; if (d < bestD) { bestD = d; best = i; } });
+    pal.slice(0, frameColours).forEach((c, i) => { const d = (c[0] - r) ** 2 + (c[1] - g) ** 2 + (c[2] - b) ** 2; if (d < bestD) { bestD = d; best = i; } });
     cache.set(key, best);
     return best;
   };
 
   const out: number[] = [];
   const u16 = (n: number): void => { out.push(n & 255, (n >> 8) & 255); };
-  const tableBits = Math.log2(opts.colours) - 1;
+  const tableBits = Math.log2(tableSize) - 1;
   out.push(...Buffer.from("GIF89a", "ascii"));
   u16(opts.size); u16(opts.size);
   out.push(0x80 | (tableBits << 4) | tableBits, 0, 0); // global table, background index 0
   for (const c of pal) out.push(c[0], c[1], c[2]);
   out.push(0x21, 0xff, 11, ...Buffer.from("NETSCAPE2.0", "ascii"), 3, 1, 0, 0, 0); // loop forever
-  const minCode = Math.max(2, Math.log2(opts.colours));
+  const minCode = Math.max(2, Math.log2(tableSize));
   for (const frame of frames) {
     out.push(0x21, 0xf9, 4, 0x04, opts.delayCs & 255, (opts.delayCs >> 8) & 255, 0, 0); // leave in place, opaque
     out.push(0x2c); u16(0); u16(0); u16(opts.size); u16(opts.size); out.push(0); // full frame, no local table
     const idx = new Uint8Array(pixels);
-    for (let i = 0; i < pixels; i++) idx[i] = nearest(frame[i * 3] ?? 0, frame[i * 3 + 1] ?? 0, frame[i * 3 + 2] ?? 0);
+    for (let i = 0; i < pixels; i++) {
+      const slot = stamp[i] ?? -1;
+      idx[i] = slot >= 0 ? slot : nearest(frame[i * 3] ?? 0, frame[i * 3 + 1] ?? 0, frame[i * 3 + 2] ?? 0);
+    }
     const data = lzw(idx, minCode);
     out.push(minCode);
     for (let o = 0; o < data.length; o += 255) { const chunk = data.slice(o, o + 255); out.push(chunk.length, ...chunk); }

@@ -7,7 +7,11 @@
 // GitHub and Claude marks: simple-icons (CC0). OpenAI is not in simple-icons; ours is a
 // simplified six-link blossom drawn from rotated capsules.
 
-export type Level = "ok" | "unknown" | "minor" | "major";
+/** Colours the spiral frames use; the icon slots come right after them in the GIF's table. */
+export const SPIRAL_COLOURS = 16;
+
+/** A status page we cannot read shows as "ok": a flaky network should not flash the cube. */
+export type Level = "ok" | "minor" | "major";
 export type Rgb = readonly [number, number, number];
 
 export const SERVICE_NAMES = ["GitHub", "Claude", "OpenAI"] as const;
@@ -16,7 +20,6 @@ export type ServiceName = (typeof SERVICE_NAMES)[number];
 /** Icon colour per level. Fine is a dim grey: on the prism it reads as a faint ghost. */
 export const LEVEL_RGB: Readonly<Record<Level, Rgb>> = {
   ok: [70, 70, 78],
-  unknown: [34, 34, 38],
   minor: [255, 176, 32],
   major: [255, 52, 44],
 };
@@ -27,7 +30,7 @@ const CLAUDE = `<path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.23
 const OPENAI = (() => {
   // Six capsules, each offset from the centre and turned 60 degrees from the last.
   const links = Array.from({ length: 6 }, (_, k) =>
-    `<rect x="-2.6" y="-10.6" width="5.2" height="12.4" rx="2.6" transform="rotate(${k * 60}) translate(2.6 0)" fill="none" stroke="#fff" stroke-width="1.9"/>`);
+    `<rect x="-3" y="-10" width="6" height="10" rx="3" transform="rotate(${k * 60}) translate(3.4 0)" fill="none" stroke="#fff" stroke-width="2"/>`);
   return `<g transform="translate(12 12)">${links.join("")}</g>`;
 })();
 

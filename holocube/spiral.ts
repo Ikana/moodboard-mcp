@@ -7,7 +7,8 @@
 // Writes <out-dir>/spiral.gif plus the SVG frames.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { svgFramesToGif } from "./gif.ts";
+import { setOverlayColour, svgFramesToGif } from "./gif.ts";
+import { iconLayers, LEVEL_RGB, SERVICE_NAMES, SPIRAL_COLOURS } from "./icons.ts";
 
 type Pt = readonly [number, number];
 type Arc = { readonly c: Pt; readonly r: number; readonly from: Pt; readonly to: Pt; readonly sweep: 0 | 1 };
@@ -111,9 +112,11 @@ const stationS: readonly number[] = (() => {
 const MINI = process.env["MINI"] === "1";
 const SIZE = MINI ? 80 : 240;
 const K = MINI ? 1.5 : 1; // stroke and dot scale
-// Big layout: the figure sits at the top, the step number and name fill the rest.
-const TOP = MINI ? -300 : -250;
-const VIEW = `-500 ${TOP} 1000 1000`;
+// Big layout: the figure spans the full width, a one-line caption under it, and the status icons
+// (icons.ts, stamped in by gif.ts) along the bottom.
+const LEFT = MINI ? -500 : -480, WIDTH = MINI ? 1000 : 960;
+const TOP = -300;
+const VIEW = `${LEFT} ${TOP} ${WIDTH} ${WIDTH}`;
 const BG = "#000000";
 const COLOUR: Readonly<Record<Side | "ink", string>> = { blue: "#3fa9ff", orange: "#ff7a36", ink: "#ffffff" };
 const f = (n: number): string => n.toFixed(1);
@@ -151,17 +154,6 @@ const strands: readonly string[] = [-24, -16, -8, 8, 16, 24].map(off => {
   const pts = Array.from({ length: 121 }, (_, i) => { const s = i / 120; return on(CL, R + off * Math.sin(Math.PI * s), a0 + (a1 - a0) * s); });
   return `<path d="${poly(pts)}" stroke="${COLOUR.blue}" stroke-width="${f(2.5 * K)}" opacity="${f(0.5 - Math.abs(off) / 80)}" fill="none"/>`;
 });
-
-/** Greedy word wrap to lines of at most `max` characters. */
-function wrap(text: string, max: number): string[] {
-  const lines: string[] = [];
-  for (const word of text.split(" ")) {
-    const last = lines[lines.length - 1];
-    if (last !== undefined && last.length + 1 + word.length <= max) lines[lines.length - 1] = `${last} ${word}`;
-    else lines.push(word);
-  }
-  return lines;
-}
 
 type Frame = { readonly upTo: number; readonly reveal: number; readonly pulse: number };
 
@@ -215,20 +207,18 @@ function frameSvg(fr: Frame): string {
   if (MINI) {
     parts.push(`<text x="0" y="560" class="num" fill="${col}">${String(st.n).padStart(2, "0")}</text>`);
   } else {
-  const lines = wrap(st.name, 13), lift = lines.length > 2 ? 40 : 0; // three lines: move the block up
-  parts.push(`<text x="0" y="${370 - lift}" class="big" fill="${col}">${String(st.n).padStart(2, "0")}</text>`);
-  lines.forEach((line, i) => parts.push(`<text x="0" y="${500 - lift + i * 112}" class="lab">${line}</text>`));
+    parts.push(`<text x="0" y="380" class="cap"><tspan fill="${col}">${String(st.n).padStart(2, "0")}</tspan><tspan class="lab" dx="22">${st.name}</tspan></text>`);
   }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="${VIEW}">
 <defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="10"/></filter></defs>
 <style>
   text { font-family: Menlo, monospace; text-anchor: middle; }
-  .big { font-size: 104px; font-weight: bold; }
-  .lab { font-size: 116px; font-weight: bold; fill: #ffffff; }
+  .cap { font-size: 54px; font-weight: bold; }
+  .lab { fill: #d0d0d0; }
   .num { font-size: 230px; font-weight: bold; }
 </style>
-<rect x="-500" y="${TOP}" width="1000" height="1000" fill="${BG}"/>
+<rect x="${LEFT}" y="${TOP}" width="${WIDTH}" height="${WIDTH}" fill="${BG}"/>
 ${parts.join("\n")}
 </svg>`;
 }
@@ -249,7 +239,12 @@ frames.forEach((fr, i) => writeFileSync(join(frameDir, `f${String(i).padStart(3,
 writeFileSync(join(outDir, "still.svg"), frameSvg({ upTo: total, reveal: 1, pulse: 0.5 }));
 console.log(`${frames.length} frames, path length ${total.toFixed(0)}, stations at ${stationS.map(s => s.toFixed(0)).join(", ")}`);
 
-const gif = svgFramesToGif(frames.map(frameSvg), { size: SIZE, colours: 16, delayCs: Number(process.env["DELAY_CS"] ?? "25") });
+const gif = svgFramesToGif(frames.map(frameSvg), {
+  size: SIZE, colours: SPIRAL_COLOURS, delayCs: Number(process.env["DELAY_CS"] ?? "25"),
+  overlays: MINI ? [] : iconLayers(SIZE),
+});
+// The base GIF shows every service as fine; outages.ts recolours the icons from here.
+if (!MINI) SERVICE_NAMES.forEach((_, i) => setOverlayColour(gif, SPIRAL_COLOURS, i, LEVEL_RGB.ok));
 const out = join(outDir, MINI ? "spiral-mini.gif" : "spiral.gif");
 writeFileSync(out, gif);
 console.log(`${out}: ${(gif.length / 1024).toFixed(0)} KB`);

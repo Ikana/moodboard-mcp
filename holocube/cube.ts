@@ -18,9 +18,14 @@ async function get(c: Cube, path: string): Promise<string> {
 
 const imagePath = (name: string): string => `/image//${name}`; // the cube's own pages use the double slash
 
+/** Delete /image/<name>. Harmless when it is not there. */
+export async function remove(c: Cube, name: string): Promise<void> {
+  await get(c, `/delete?file=${encodeURIComponent(imagePath(name))}`);
+}
+
 /** Replace /image/<name> with `gif` (the cube refuses to overwrite, so delete first). */
 export async function upload(c: Cube, name: string, gif: Buffer): Promise<void> {
-  await get(c, `/delete?file=${encodeURIComponent(imagePath(name))}`); // answers "Fail" when missing; fine
+  await remove(c, name);
   // The cube answers uploads with two Content-Length headers, which Node's fetch rejects; curl copes.
   const dir = mkdtempSync(join(tmpdir(), "holocube-up-"));
   try {
