@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Runs the outage watcher every 2 minutes while you're logged in. Install:
+       mkdir -p ~/.holocube && cp com.holocube.outages.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/com.holocube.outages.plist
+     Remove:
+       launchctl unload ~/Library/LaunchAgents/com.holocube.outages.plist && rm ~/Library/LaunchAgents/com.holocube.outages.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.holocube.outages</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/roderik/.nvm/versions/node/v22.22.1/bin/node</string>
+    <string>--experimental-strip-types</string>
+    <string>--no-warnings</string>
+    <string>/Users/roderik/moodboard-mcp/holocube/outages.ts</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>CUBE_HOST</key><string>192.168.50.13</string>
+  </dict>
+  <key>StartInterval</key><integer>120</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>/Users/roderik/.holocube/outages.log</string>
+  <key>StandardErrorPath</key><string>/Users/roderik/.holocube/outages.log</string>
+</dict>
+</plist>
